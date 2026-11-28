@@ -29,6 +29,23 @@ type TravelForecastView = {
   action: string;
 };
 
+type TravelSignalPackView = {
+  matchId: string;
+  matchTitle: string;
+  venue: string;
+  city: string;
+  phase: string;
+  crowdLevel: string;
+  confidence: string;
+  timeToKickoff: string;
+  summary: string;
+  forecasts: TravelForecastView[];
+  demandPeaks: { window: string; level: string; action: string }[];
+  routeAdaptations: { corridor: string; change: string; reason: string }[];
+  traffic: { corridor: string; status: string; impact: string; recommendation: string }[];
+  contextualMessages: { audience: string; channel: string; message: string; timing: string }[];
+};
+
 type TravelIntentView = {
   id: string;
   matchId: string;
@@ -311,6 +328,7 @@ export function HubScreen({
   const lastVoiceSummaryRef = useRef('');
   const [travelForecasts, setTravelForecasts] = useState<TravelForecastView[]>([]);
   const [travelIntents, setTravelIntents] = useState<TravelIntentView[]>([]);
+  const [travelSignalPack, setTravelSignalPack] = useState<TravelSignalPackView | null>(null);
   const [travelOriginArea, setTravelOriginArea] = useState('');
   const [travelDepartureWindow, setTravelDepartureWindow] = useState('90-120 min before kickoff');
   const [travelPreferredMode, setTravelPreferredMode] = useState('train');
@@ -442,15 +460,17 @@ export function HubScreen({
     let mounted = true;
     const loadIntelligence = async () => {
       try {
-        const [forecasts, intents] = await Promise.all([
-          getJson<TravelForecastView[]>('/api/v1/mobility-intelligence/forecasts'),
+        const [signalPack, intents] = await Promise.all([
+          getJson<TravelSignalPackView>(`/api/v1/mobility-intelligence/signals${hero?.id ? `?matchId=${encodeURIComponent(hero.id)}` : ''}`),
           getJson<TravelIntentView[]>(`/api/v1/mobility-intelligence/intents${hero?.id ? `?matchId=${encodeURIComponent(hero.id)}` : ''}`),
         ]);
         if (!mounted) return;
-        setTravelForecasts(forecasts);
+        setTravelSignalPack(signalPack);
+        setTravelForecasts(signalPack.forecasts);
         setTravelIntents(intents);
       } catch {
         if (!mounted) return;
+        setTravelSignalPack(null);
         setTravelForecasts([]);
         setTravelIntents([]);
       }
@@ -1206,6 +1226,15 @@ export function HubScreen({
               <Text style={localStyles.quickRequestText}>
                 Capture fan travel intent and surface forecast signals before kickoff.
               </Text>
+              {travelSignalPack ? (
+                <View style={localStyles.signalSummaryCard}>
+                  <Text style={localStyles.signalSummaryTitle}>{travelSignalPack.matchTitle}</Text>
+                  <Text style={localStyles.signalSummaryMeta}>
+                    {travelSignalPack.phase} · {travelSignalPack.crowdLevel} · {travelSignalPack.timeToKickoff}
+                  </Text>
+                  <Text style={localStyles.signalSummaryBody}>{travelSignalPack.summary}</Text>
+                </View>
+              ) : null}
               <View style={localStyles.forecastGrid}>
                 {travelForecasts.map((forecast) => (
                   <View key={forecast.id} style={localStyles.forecastCard}>
@@ -1216,6 +1245,34 @@ export function HubScreen({
                   </View>
                 ))}
               </View>
+              {travelSignalPack ? (
+                <View style={localStyles.signalLists}>
+                  <Text style={localStyles.formLabel}>Demand peaks</Text>
+                  {travelSignalPack.demandPeaks.map((peak) => (
+                    <View key={`${travelSignalPack.matchId}-${peak.window}`} style={localStyles.intentCard}>
+                      <Text style={localStyles.intentTitle}>{peak.window}</Text>
+                      <Text style={localStyles.intentMeta}>{peak.level}</Text>
+                      <Text style={localStyles.intentBody}>{peak.action}</Text>
+                    </View>
+                  ))}
+                  <Text style={localStyles.formLabel}>Route adaptations</Text>
+                  {travelSignalPack.routeAdaptations.map((route) => (
+                    <View key={`${travelSignalPack.matchId}-${route.corridor}`} style={localStyles.intentCard}>
+                      <Text style={localStyles.intentTitle}>{route.corridor}</Text>
+                      <Text style={localStyles.intentMeta}>{route.change}</Text>
+                      <Text style={localStyles.intentBody}>{route.reason}</Text>
+                    </View>
+                  ))}
+                  <Text style={localStyles.formLabel}>Live traffic notes</Text>
+                  {travelSignalPack.traffic.map((segment) => (
+                    <View key={`${travelSignalPack.matchId}-${segment.corridor}`} style={localStyles.intentCard}>
+                      <Text style={localStyles.intentTitle}>{segment.corridor}</Text>
+                      <Text style={localStyles.intentMeta}>{segment.status}</Text>
+                      <Text style={localStyles.intentBody}>{segment.recommendation}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
               <View style={localStyles.formBlock}>
                 <Text style={localStyles.formLabel}>Origin area</Text>
                 <Input
@@ -2110,6 +2167,33 @@ const localStyles = {
     borderWidth: 1,
     borderColor: 'rgba(35, 57, 92, 0.92)',
     gap: 10,
+  },
+  signalSummaryCard: {
+    padding: 12,
+    borderRadius: 18,
+    backgroundColor: '#0d1728',
+    borderWidth: 1,
+    borderColor: '#2b4a78',
+    gap: 4,
+  },
+  signalSummaryTitle: {
+    color: '#f8fafc',
+    fontFamily: 'Poppins-SemiBold',
+    fontSize: 14,
+  },
+  signalSummaryMeta: {
+    color: '#9df5ff',
+    fontFamily: 'Poppins-Medium',
+    fontSize: 11,
+  },
+  signalSummaryBody: {
+    color: '#d7e3ff',
+    fontFamily: 'Poppins-Regular',
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  signalLists: {
+    gap: 8,
   },
   forecastGrid: {
     flexDirection: 'row' as const,
