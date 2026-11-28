@@ -366,13 +366,11 @@ export function MicroMobilityScreen({ locale, data, venueName, city, country }: 
               ...(currentLocation
                 ? [{ id: 'you', coordinate: currentLocation, icon: 'walk', label: 'Vous', accentColor: '#4ade80', iconColor: '#09111f' }]
                 : []),
-              ...(selectedDestination && selected
-                ? [{ id: `mobility-${selected.id}`, coordinate: selectedDestination, icon: selected.mode.toLowerCase().includes('scooter') ? 'scooter' : 'bicycle', label: selectedLabel?.label ?? selected.mode, accentColor: selected.mode.toLowerCase().includes('scooter') ? '#c8f36a' : '#22d3ee', iconColor: '#09111f' }]
-                : []),
+              ...mobilityMarkers,
             ]}
             title={selectedLabel?.label ?? mapTitle}
             subtitle={selected ? `${selected.mode}${selected.stationAddress ? ` · ${selected.stationAddress}` : ''}` : mapTitle}
-            liveLabel={selected ? `${selected.duration} · ${selected.price}` : t(locale, 'common.backendUnavailable')}
+            liveLabel={travelSignals ? `${travelSignals.phase} · ${travelSignals.crowdLevel}` : selected ? `${selected.duration} · ${selected.price}` : t(locale, 'common.backendUnavailable')}
           />
           <View style={styles.ctaRow}>
             <PrimaryButton

@@ -144,6 +144,20 @@ export function TransportScreen({
     [providersToShow, selectedProviderId],
   );
   const selectedDestination = selectedProvider ? providerDestination(selectedProvider) : null;
+  const transportMarkers = useMemo(
+    () =>
+      providersToShow
+        .filter((provider): provider is TransportProviderView & { stationLatitude: number; stationLongitude: number } => provider.stationLatitude != null && provider.stationLongitude != null)
+        .map((provider) => ({
+          id: `provider-${provider.id}`,
+          coordinate: { latitude: provider.stationLatitude, longitude: provider.stationLongitude },
+          icon: transitIcon(provider.providerType),
+          label: provider.displayName,
+          accentColor: provider.id === selectedProvider?.id ? '#c8f36a' : '#22d3ee',
+          iconColor: '#09111f',
+        })),
+    [providersToShow, selectedProvider?.id],
+  );
   const [pedestrianRoute, setPedestrianRoute] = useState<Coordinate[] | null>(null);
   const [routeDistanceMeters, setRouteDistanceMeters] = useState<number | null>(null);
   const [routeDurationSeconds, setRouteDurationSeconds] = useState<number | null>(null);
@@ -617,21 +631,12 @@ export function TransportScreen({
                   ...(currentLocation
                     ? [{ id: 'you', coordinate: currentLocation, icon: 'walk', label: 'Vous', accentColor: '#4ade80', iconColor: '#09111f' }]
                     : []),
-                  ...(selectedDestination && selectedProvider
-                    ? [{
-                        id: `dest-${selectedProvider.id}`,
-                        coordinate: selectedDestination,
-                        icon: transitIcon(selectedProvider.providerType),
-                        label: providerMapLabel(selectedProvider),
-                        accentColor: '#c8f36a',
-                        iconColor: '#09111f',
-                      }]
-                    : []),
+                  ...transportMarkers,
                 ]}
                 height={290}
                 title={selectedProvider ? selectedProvider.displayName : 'Ligne sélectionnée'}
                 subtitle={selectedProvider ? `${modeLabel(locale, selectedProvider.providerType)} · ${providerMapLabel(selectedProvider)}` : 'Sélectionne une ligne pour activer la navigation'}
-                liveLabel={selectedMatch ? `${selectedMatch.homeTeam} vs ${selectedMatch.awayTeam}` : 'Transit'}
+                liveLabel={travelSignals ? `${travelSignals.phase} · ${travelSignals.crowdLevel}` : selectedMatch ? `${selectedMatch.homeTeam} vs ${selectedMatch.awayTeam}` : 'Transit'}
                 compactChrome={false}
               />
             </View>
