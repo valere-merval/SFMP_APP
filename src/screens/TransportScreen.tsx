@@ -504,7 +504,6 @@ export function TransportScreen({
             <View style={screenStyles.rowGap}>
               <View style={screenStyles.listGap}>
                 {providersToShow.map((provider: TransportProviderView) => {
-                  const destination = providerDestination(provider);
                   const active = provider.id === selectedProvider?.id;
                   return (
                     <Pressable
@@ -534,16 +533,6 @@ export function TransportScreen({
                         ) : null}
                       </View>
                       {provider.publicNotes ? <Text style={screenStyles.providerNotes}>{provider.publicNotes}</Text> : null}
-                      <Pressable
-                        onPress={() => {
-                          if (destination) {
-                            void openGoogleMapsDirections(`${destination.latitude},${destination.longitude}`);
-                          }
-                        }}
-                        style={screenStyles.stationButton}
-                      >
-                        <Text style={screenStyles.stationButtonText}>{t(locale, 'common.navigate')}</Text>
-                      </Pressable>
                     </Pressable>
                   );
                 })}
@@ -557,6 +546,16 @@ export function TransportScreen({
                   <Text style={screenStyles.navigationSummaryBody}>
                     {providerMapLabel(selectedProvider)} · {formatWalkingDistance(routeDistanceMeters)} · {formatWalkingDuration(routeDurationSeconds)}
                   </Text>
+                  <SecondaryButton
+                    label={t(locale, 'common.navigate')}
+                    onPress={() => {
+                      const destination = providerDestination(selectedProvider);
+                      if (destination) {
+                        void openGoogleMapsDirections(`${destination.latitude},${destination.longitude}`);
+                      }
+                    }}
+                    icon={<Feather name="navigation" size={16} color="#f8fafc" />}
+                  />
                 </View>
               ) : null}
               <MapboxNaviView

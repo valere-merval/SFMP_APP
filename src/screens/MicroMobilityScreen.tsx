@@ -80,11 +80,13 @@ export function MicroMobilityScreen({ locale, data, venueName, city, country }: 
   const [routeLoading, setRouteLoading] = useState(false);
   const [voiceGuidanceEnabled, setVoiceGuidanceEnabled] = useState(true);
   const selected = filteredMobility.find((item) => item.id === selectedId) ?? filteredMobility[0] ?? null;
-  const selectedDestination = selected
-    ? selected.latitude != null && selected.longitude != null
-      ? { latitude: selected.latitude, longitude: selected.longitude }
-      : null
-    : null;
+  const selectedDestination = useMemo(
+    () =>
+      selected && selected.latitude != null && selected.longitude != null
+        ? { latitude: selected.latitude, longitude: selected.longitude }
+        : null,
+    [selected?.latitude, selected?.longitude],
+  );
   const mapTitle = venueName ?? ([city, country].filter(Boolean).join(', ') || t(locale, 'common.destination'));
   const mobilityMarkers = useMemo(
     () =>
