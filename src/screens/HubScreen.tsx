@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 import MapboxNaviView from '../components/MapboxNaviView';
 import Ionicons from 'react-native-vector-icons/Ionicons';
-import { acceptRideRequest, createRideRequest, getRideRequest, getSessionUser, getAuthToken, listAssignedDriverRideRequests, listDriverRideRequests, listPassengerRideRequests, listPublicTransportProfiles, loadTransportAvailability, markRideRequestArrived, postJson, refuseRideRequest, startRideRequestTrip, completeRideRequestTrip } from '../api';
+import { acceptRideRequest, createRideRequest, getJson, getRideRequest, getSessionUser, getAuthToken, listAssignedDriverRideRequests, listDriverRideRequests, listPassengerRideRequests, listPublicTransportProfiles, loadTransportAvailability, markRideRequestArrived, postJson, refuseRideRequest, startRideRequestTrip, completeRideRequestTrip } from '../api';
 import { getScreenCopy } from '../screenCopy';
 import type { LiveData, MatchCard } from '../types';
-import { Card, EmptyState, PrimaryButton, Row, SecondaryButton, styles } from '../ui';
+import { Card, EmptyState, Input, PrimaryButton, Row, SecondaryButton, styles } from '../ui';
 import { trackTelemetry } from '../telemetry';
 import { buildRideRouteCoordinates, rideStatusStyle } from '../maps';
 import { t, type Locale } from '../i18n';
@@ -19,6 +19,40 @@ type TicketPurchaseResponse = {
   quantity: number;
   status: string;
   message: string;
+};
+
+type TravelForecastView = {
+  id: string;
+  label: string;
+  value: string;
+  confidence: string;
+  action: string;
+};
+
+type TravelIntentView = {
+  id: string;
+  matchId: string;
+  matchTitle: string;
+  originArea: string;
+  departureWindow: string;
+  preferredMode: string;
+  partySize: string;
+  accessibilityNeed: string;
+  recommendation: string;
+  confidence: string;
+  notes: string;
+  createdAt: string;
+};
+
+type TravelIntentPayload = {
+  matchId: string;
+  matchTitle: string;
+  originArea: string;
+  departureWindow: string;
+  preferredMode: string;
+  partySize: string;
+  accessibilityNeed: string;
+  notes: string;
 };
 
 function isImageUrl(value: string) {
@@ -275,6 +309,17 @@ export function HubScreen({
   const [voiceGuidanceEnabled, setVoiceGuidanceEnabled] = useState(true);
   const [rotationIndex, setRotationIndex] = useState(0);
   const lastVoiceSummaryRef = useRef('');
+  const [travelForecasts, setTravelForecasts] = useState<TravelForecastView[]>([]);
+  const [travelIntents, setTravelIntents] = useState<TravelIntentView[]>([]);
+  const [travelOriginArea, setTravelOriginArea] = useState('');
+  const [travelDepartureWindow, setTravelDepartureWindow] = useState('90-120 min before kickoff');
+  const [travelPreferredMode, setTravelPreferredMode] = useState('train');
+  const [travelPartySize, setTravelPartySize] = useState('2');
+  const [travelAccessibilityNeed, setTravelAccessibilityNeed] = useState('');
+  const [travelNotes, setTravelNotes] = useState('');
+  const [travelSaving, setTravelSaving] = useState(false);
+  const [travelError, setTravelError] = useState<string | null>(null);
+  const [travelStatus, setTravelStatus] = useState<string | null>(null);
   const isDriver = driverAvailability?.available === true;
   const destinationOptions = useMemo(
     () => (hero ? [hero.venue, hero.gate, hero.sector].filter(Boolean) : []),
@@ -392,6 +437,64 @@ export function HubScreen({
       clearInterval(timer);
     };
   }, [hero?.id, baseTransportProviders]);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadIntelligence = async () => {
+      try {
+        const [forecasts, intents] = await Promise.all([
+          getJson<TravelForecastView[]>('/api/v1/mobility-intelligence/forecasts'),
+          getJson<TravelIntentView[]>(`/api/v1/mobility-intelligence/intents${hero?.id ? `?matchId=${encodeURIComponent(hero.id)}` : ''}`),
+        ]);
+        if (!mounted) return;
+        setTravelForecasts(forecasts);
+        setTravelIntents(intents);
+      } catch {
+        if (!mounted) return;
+        setTravelForecasts([]);
+        setTravelIntents([]);
+      }
+    };
+
+    loadIntelligence();
+    return () => {
+      mounted = false;
+    };
+  }, [hero?.id]);
+
+  const saveTravelIntent = async () => {
+    if (!hero) return;
+    setTravelSaving(true);
+    setTravelError(null);
+    try {
+      const saved = await postJson<TravelIntentView>('/api/v1/mobility-intelligence/intents', {
+        matchId: hero.id,
+        matchTitle: `${hero.homeTeam} vs ${hero.awayTeam}`,
+        originArea: travelOriginArea,
+        departureWindow: travelDepartureWindow,
+        preferredMode: travelPreferredMode,
+        partySize: travelPartySize,
+        accessibilityNeed: travelAccessibilityNeed,
+        notes: travelNotes,
+      } satisfies TravelIntentPayload);
+      setTravelIntents((current) => [saved, ...current.filter((intent) => intent.id !== saved.id)]);
+      setTravelStatus(saved.recommendation);
+      setTravelNotes('');
+    } catch {
+      setTravelError('Unable to save travel intent right now.');
+    } finally {
+      setTravelSaving(false);
+    }
+  };
+
+  const travelModeOptions = [
+    { key: 'train', label: 'Train' },
+    { key: 'metro', label: 'Metro' },
+    { key: 'tram', label: 'Tram' },
+    { key: 'bus', label: 'Bus' },
+    { key: 'bike', label: 'Bike' },
+    { key: 'scooter', label: 'Scooter' },
+  ];
 
   const toggleVoiceGuidance = () => {
     const nextEnabled = !voiceGuidanceEnabled;
@@ -1098,6 +1201,107 @@ export function HubScreen({
                 ) : null}
               </View>
             )}
+            <View style={localStyles.travelIntelCard}>
+              <Text style={localStyles.sectionLabel}>TRAVEL INTELLIGENCE</Text>
+              <Text style={localStyles.quickRequestText}>
+                Capture fan travel intent and surface forecast signals before kickoff.
+              </Text>
+              <View style={localStyles.forecastGrid}>
+                {travelForecasts.map((forecast) => (
+                  <View key={forecast.id} style={localStyles.forecastCard}>
+                    <Text style={localStyles.forecastLabel}>{forecast.label}</Text>
+                    <Text style={localStyles.forecastValue}>{forecast.value}</Text>
+                    <Text style={localStyles.forecastMeta}>Confidence {forecast.confidence}</Text>
+                    <Text style={localStyles.forecastAction}>{forecast.action}</Text>
+                  </View>
+                ))}
+              </View>
+              <View style={localStyles.formBlock}>
+                <Text style={localStyles.formLabel}>Origin area</Text>
+                <Input
+                  value={travelOriginArea}
+                  onChangeText={setTravelOriginArea}
+                  placeholder="City, district or venue area"
+                  autoCapitalize="words"
+                />
+                <Text style={localStyles.formLabel}>Departure window</Text>
+                <Input
+                  value={travelDepartureWindow}
+                  onChangeText={setTravelDepartureWindow}
+                  placeholder="90-120 min before kickoff"
+                  autoCapitalize="none"
+                />
+                <Text style={localStyles.formLabel}>Preferred mode</Text>
+                <View style={localStyles.destinationRow}>
+                  {travelModeOptions.map((option) => {
+                    const selected = travelPreferredMode === option.key;
+                    return (
+                      <Pressable
+                        key={option.key}
+                        onPress={() => setTravelPreferredMode(option.key)}
+                        style={[
+                          localStyles.destinationChip,
+                          selected && localStyles.destinationChipActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            localStyles.destinationChipText,
+                            selected && localStyles.destinationChipTextActive,
+                          ]}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Text style={localStyles.formLabel}>Party size</Text>
+                <Input
+                  value={travelPartySize}
+                  onChangeText={setTravelPartySize}
+                  placeholder="2"
+                  keyboardType="numeric"
+                />
+                <Text style={localStyles.formLabel}>Accessibility notes</Text>
+                <Input
+                  value={travelAccessibilityNeed}
+                  onChangeText={setTravelAccessibilityNeed}
+                  placeholder="Wheelchair, stroller, low-step access"
+                  autoCapitalize="sentences"
+                />
+                <Text style={localStyles.formLabel}>Notes</Text>
+                <Input
+                  value={travelNotes}
+                  onChangeText={setTravelNotes}
+                  placeholder="Anything useful for planning"
+                  autoCapitalize="sentences"
+                />
+              </View>
+              <View style={styles.ctaRow}>
+                <PrimaryButton
+                  label={travelSaving ? 'Saving...' : 'Save travel intent'}
+                  onPress={saveTravelIntent}
+                  icon={<Ionicons name="analytics-outline" size={16} color="#fff" />}
+                />
+              </View>
+              {travelError ? <Text style={localStyles.requestError}>{travelError}</Text> : null}
+              {travelStatus ? <Text style={localStyles.requestSuccess}>{travelStatus}</Text> : null}
+              {travelIntents.length ? (
+                <View style={localStyles.intentFeed}>
+                  {travelIntents.slice(0, 3).map((intent) => (
+                    <View key={intent.id} style={localStyles.intentCard}>
+                      <Text style={localStyles.intentTitle}>{intent.originArea || 'Fan travel intent'}</Text>
+                      <Text style={localStyles.intentMeta}>
+                        {intent.preferredMode} · {intent.departureWindow} · {intent.partySize || 'n/a'} people
+                      </Text>
+                      <Text style={localStyles.intentBody}>{intent.recommendation}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+
             <View style={localStyles.mapPanel}>
               <MapboxNaviView
                 height={800}
@@ -1897,6 +2101,89 @@ const localStyles = {
     color: '#ff8a8a',
     fontFamily: 'Poppins-Medium',
     fontSize: 12,
+  },
+  travelIntelCard: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 24,
+    backgroundColor: 'rgba(15, 23, 41, 0.95)',
+    borderWidth: 1,
+    borderColor: 'rgba(35, 57, 92, 0.92)',
+    gap: 10,
+  },
+  forecastGrid: {
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    gap: 8,
+  },
+  forecastCard: {
+    flexBasis: '48%',
+    flexGrow: 1,
+    minWidth: 140,
+    padding: 10,
+    borderRadius: 18,
+    backgroundColor: '#122138',
+    borderWidth: 1,
+    borderColor: '#23395c',
+    gap: 4,
+  },
+  forecastLabel: {
+    color: '#94a3b8',
+    fontSize: 11,
+    fontFamily: 'Poppins-Medium',
+    textTransform: 'uppercase' as const,
+  },
+  forecastValue: {
+    color: '#f8fafc',
+    fontFamily: 'Teko',
+    fontSize: 20,
+    lineHeight: 22,
+  },
+  forecastMeta: {
+    color: '#9df5ff',
+    fontFamily: 'Poppins-Medium',
+    fontSize: 11,
+  },
+  forecastAction: {
+    color: '#d7e3ff',
+    fontFamily: 'Poppins-Regular',
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  formBlock: {
+    gap: 8,
+  },
+  formLabel: {
+    color: '#d7e3ff',
+    fontSize: 12,
+    fontFamily: 'Poppins-SemiBold',
+  },
+  intentFeed: {
+    gap: 8,
+  },
+  intentCard: {
+    padding: 10,
+    borderRadius: 18,
+    backgroundColor: '#16253d',
+    borderWidth: 1,
+    borderColor: '#23395c',
+    gap: 4,
+  },
+  intentTitle: {
+    color: '#f8fafc',
+    fontFamily: 'Poppins-SemiBold',
+    fontSize: 13,
+  },
+  intentMeta: {
+    color: '#9df5ff',
+    fontFamily: 'Poppins-Regular',
+    fontSize: 11,
+  },
+  intentBody: {
+    color: '#d7e3ff',
+    fontFamily: 'Poppins-Regular',
+    fontSize: 12,
+    lineHeight: 17,
   },
   mapPanel: {
     marginTop: 18,
