@@ -5,7 +5,8 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import MapboxNaviView from '../components/MapboxNaviView';
 import { requestCurrentCoordinates, type Coordinate } from '../location';
-import type { LiveData, MobilityCard } from '../types';
+import { getJson } from '../api';
+import type { LiveData, MobilityCard, TravelSignalPackView } from '../types';
 import { Card, EmptyState, Pill, PrimaryButton, SecondaryButton, styles } from '../ui';
 import { t, type Locale } from '../i18n';
 import { fetchPedestrianRoute, openGoogleMapsDirections } from '../maps';
@@ -78,6 +79,8 @@ export function MicroMobilityScreen({ locale, data, venueName, city, country }: 
   const [routeDistanceMeters, setRouteDistanceMeters] = useState<number | null>(null);
   const [routeDurationSeconds, setRouteDurationSeconds] = useState<number | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
+  const [travelSignals, setTravelSignals] = useState<TravelSignalPackView | null>(null);
+  const [travelSignalsLoading, setTravelSignalsLoading] = useState(false);
   const [voiceGuidanceEnabled, setVoiceGuidanceEnabled] = useState(true);
   const selected = filteredMobility.find((item) => item.id === selectedId) ?? filteredMobility[0] ?? null;
   const selectedDestination = useMemo(
@@ -177,7 +180,7 @@ export function MicroMobilityScreen({ locale, data, venueName, city, country }: 
       speakVoiceGuidance(summary, locale);
     }
     return () => stopVoiceGuidance();
-  }, [currentLocation, locale, routeDistanceMeters, routeDurationSeconds, selected, selectedDestination, voiceGuidanceEnabled]);
+  }, [currentLocation?.latitude, currentLocation?.longitude, locale, routeDistanceMeters, routeDurationSeconds, selected?.id, voiceGuidanceEnabled]);
 
   useEffect(() => {
     if (!selected || !selectedDestination || !currentLocation) {
@@ -215,7 +218,29 @@ export function MicroMobilityScreen({ locale, data, venueName, city, country }: 
     return () => {
       mounted = false;
     };
-  }, [currentLocation, selected, selectedDestination]);
+  }, [currentLocation?.latitude, currentLocation?.longitude, selectedDestination?.latitude, selectedDestination?.longitude, selected?.id]);
+
+  useEffect(() => {
+    let mounted = true;
+    setTravelSignalsLoading(true);
+    (async () => {
+      try {
+        const signals = await getJson<TravelSignalPackView>('/api/v1/mobility-intelligence/signals');
+        if (mounted) {
+          setTravelSignals(signals);
+        }
+      } catch {
+        if (mounted) {
+          setTravelSignals(null);
+        }
+      } finally {
+        if (mounted) setTravelSignalsLoading(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!filteredMobility.length) {
@@ -277,6 +302,29 @@ export function MicroMobilityScreen({ locale, data, venueName, city, country }: 
             <View style={heroStyles.heroChip}><Text style={heroStyles.heroChipText}>{scooterCount} scooters</Text></View>
           </View>
         </View>
+
+        <Card title="Mobility intelligence" subtitle="Signaux vélos et scooters" wide>
+          {travelSignalsLoading ? (
+            <EmptyState icon="loader-outline" title="Lecture des signaux" subtitle="Préparation des recommandations mobilité." />
+          ) : travelSignals ? (
+            <View style={heroStyles.signalStack}>
+              <Text style={heroStyles.signalTitle}>{travelSignals.phase}</Text>
+              <Text style={heroStyles.signalSubtitle}>{travelSignals.crowdLevel} · {travelSignals.timeToKickoff}</Text>
+              <Text style={heroStyles.signalBody}>{travelSignals.summary}</Text>
+              <View style={heroStyles.signalRow}>
+                {travelSignals.demandPeaks.slice(0, 2).map((peak) => (
+                  <View key={peak.window} style={heroStyles.signalChip}>
+                    <Text style={heroStyles.signalChipLabel}>{peak.window}</Text>
+                    <Text style={heroStyles.signalChipValue}>{peak.level}</Text>
+                  </View>
+                ))}
+              </View>
+              <Text style={styles.helperText}>Le filtre ci-dessous garde seulement les vélos ou les scooters, puis la carte les montre directement avec leurs icônes.</Text>
+            </View>
+          ) : (
+            <EmptyState icon="bicycle-outline" title="Aucun signal disponible" subtitle="La mobilité reste basée sur les données live disponibles." />
+          )}
+        </Card>
 
         <View style={heroStyles.filterRow}>
           {([
@@ -537,6 +585,29 @@ const heroStyles = StyleSheet.create({
     borderColor: 'rgba(157, 245, 255, 0.14)',
   },
   heroChipText: { color: '#9df5ff', fontFamily: 'Poppins-SemiBold', fontSize: 11 },
+  signalStack: {
+    gap: 8,
+    padding: 14,
+    borderRadius: 18,
+    backgroundColor: '#0b1220',
+    borderWidth: 1,
+    borderColor: 'rgba(157, 245, 255, 0.16)',
+  },
+  signalTitle: { color: '#f8fbff', fontFamily: 'Poppins-Bold', fontSize: 15 },
+  signalSubtitle: { color: '#9df5ff', fontFamily: 'Poppins-Medium', fontSize: 12 },
+  signalBody: { color: '#d7e0ee', fontFamily: 'Poppins-Regular', lineHeight: 20 },
+  signalRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  signalChip: {
+    minWidth: 140,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 14,
+    backgroundColor: 'rgba(201, 243, 106, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(201, 243, 106, 0.12)',
+  },
+  signalChipLabel: { color: '#c8f36a', fontFamily: 'Poppins-SemiBold', fontSize: 11 },
+  signalChipValue: { color: '#f8fafc', fontFamily: 'Poppins-Bold', fontSize: 12, marginTop: 2 },
   navigationSummary: {
     marginBottom: 10,
     paddingHorizontal: 12,

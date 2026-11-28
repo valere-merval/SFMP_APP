@@ -4,8 +4,8 @@ import Feather from 'react-native-vector-icons/Feather';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import MapboxNaviView from '../components/MapboxNaviView';
 import { requestCurrentCoordinates, type Coordinate } from '../location';
-import { loadTransportAvailability, loadTransportProfile, saveTransportAvailability, listTransportProviders, type TransportAvailabilityView, type TransportProfileView } from '../api';
-import { type LiveData, type TransportProviderView } from '../types';
+import { loadTransportAvailability, loadTransportProfile, saveTransportAvailability, listTransportProviders, getJson, type TransportAvailabilityView, type TransportProfileView } from '../api';
+import { type LiveData, type TransportProviderView, type TravelSignalPackView } from '../types';
 import { Card, EmptyState, PrimaryButton, SecondaryButton, styles as uiStyles } from '../ui';
 import { t, type Locale } from '../i18n';
 import { fetchPedestrianRoute, openGoogleMapsDirections } from '../maps';
@@ -148,6 +148,8 @@ export function TransportScreen({
   const [routeDistanceMeters, setRouteDistanceMeters] = useState<number | null>(null);
   const [routeDurationSeconds, setRouteDurationSeconds] = useState<number | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
+  const [travelSignals, setTravelSignals] = useState<TravelSignalPackView | null>(null);
+  const [travelSignalsLoading, setTravelSignalsLoading] = useState(false);
   const [voiceGuidanceEnabled, setVoiceGuidanceEnabled] = useState(true);
 
   useEffect(() => {
@@ -217,6 +219,32 @@ export function TransportScreen({
       mounted = false;
     };
   }, [currentLocation, selectedDestination, selectedProvider]);
+
+  useEffect(() => {
+    let mounted = true;
+    if (!matchId) {
+      setTravelSignals(null);
+      return;
+    }
+    setTravelSignalsLoading(true);
+    (async () => {
+      try {
+        const signals = await getJson<TravelSignalPackView>(`/api/v1/mobility-intelligence/signals?matchId=${encodeURIComponent(matchId)}`);
+        if (mounted) {
+          setTravelSignals(signals);
+        }
+      } catch {
+        if (mounted) {
+          setTravelSignals(null);
+        }
+      } finally {
+        if (mounted) setTravelSignalsLoading(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [matchId]);
 
   useEffect(() => {
     let watchId: number | null = null;
@@ -408,6 +436,29 @@ export function TransportScreen({
             </View>
           </View>
         </View>
+
+        <Card title="Transport intelligence" subtitle="Signaux du match sélectionné" wide>
+          {travelSignalsLoading ? (
+            <EmptyState icon="loader-outline" title="Lecture des signaux" subtitle="Préparation des recommandations transport." />
+          ) : travelSignals ? (
+            <View style={screenStyles.signalStack}>
+              <Text style={screenStyles.signalTitle}>{travelSignals.matchTitle}</Text>
+              <Text style={screenStyles.signalSubtitle}>{travelSignals.phase} · {travelSignals.crowdLevel} · {travelSignals.timeToKickoff}</Text>
+              <Text style={screenStyles.signalBody}>{travelSignals.summary}</Text>
+              <View style={screenStyles.signalRow}>
+                {travelSignals.forecasts.slice(0, 2).map((forecast) => (
+                  <View key={forecast.id} style={screenStyles.signalChip}>
+                    <Text style={screenStyles.signalChipLabel}>{forecast.label}</Text>
+                    <Text style={screenStyles.signalChipValue}>{forecast.value}</Text>
+                  </View>
+                ))}
+              </View>
+              <Text style={uiStyles.helperText}>La carte ci-dessous applique ce match pour lister train, tram, metro et bus, puis déclencher la marche piétonne vers la station choisie.</Text>
+            </View>
+          ) : (
+            <EmptyState icon="bus-marker" title="Aucun signal disponible" subtitle="Le transport reste filtré sur le match choisi." />
+          )}
+        </Card>
 
         <Card title="Match ciblé" subtitle="Choisis l’événement" wide>
           {matches.length ? (
@@ -799,6 +850,29 @@ const screenStyles = StyleSheet.create({
     backgroundColor: '#c8f36a',
   },
   stationButtonText: { color: '#09111f', fontFamily: 'Poppins-Bold', fontSize: 12 },
+  signalStack: {
+    gap: 8,
+    padding: 14,
+    borderRadius: 18,
+    backgroundColor: '#0b1220',
+    borderWidth: 1,
+    borderColor: 'rgba(157, 245, 255, 0.16)',
+  },
+  signalTitle: { color: '#f8fbff', fontFamily: 'Poppins-Bold', fontSize: 15 },
+  signalSubtitle: { color: '#9df5ff', fontFamily: 'Poppins-Medium', fontSize: 12 },
+  signalBody: { color: '#d7e0ee', fontFamily: 'Poppins-Regular', lineHeight: 20 },
+  signalRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  signalChip: {
+    minWidth: 140,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 14,
+    backgroundColor: 'rgba(201, 243, 106, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(201, 243, 106, 0.12)',
+  },
+  signalChipLabel: { color: '#c8f36a', fontFamily: 'Poppins-SemiBold', fontSize: 11 },
+  signalChipValue: { color: '#f8fafc', fontFamily: 'Poppins-Bold', fontSize: 12, marginTop: 2 },
   summaryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   summaryPill: {
     minWidth: 78,

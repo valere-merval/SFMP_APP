@@ -163,6 +163,31 @@ export type TrafficView = {
   recommendation: string;
 };
 
+export type TravelForecastView = {
+  id: string;
+  label: string;
+  value: string;
+  confidence: string;
+  action: string;
+};
+
+export type TravelSignalPackView = {
+  matchId: string;
+  matchTitle: string;
+  venue: string;
+  city: string;
+  phase: string;
+  crowdLevel: string;
+  confidence: string;
+  timeToKickoff: string;
+  summary: string;
+  forecasts: TravelForecastView[];
+  demandPeaks: DemandPeakView[];
+  routeAdaptations: RouteAdaptationView[];
+  traffic: TrafficView[];
+  contextualMessages: ContextualMessageView[];
+};
+
 export type ConsentView = {
   source: string;
   status: string;
